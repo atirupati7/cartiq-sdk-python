@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -151,6 +152,7 @@ def test_on_response_reports_metadata() -> None:
     assert info.rate_limit is not None
     assert (info.rate_limit.limit, info.rate_limit.remaining) == (60, 59)
     assert info.attempt == 0
+    assert isinstance(info.elapsed, float) and info.elapsed >= 0
 
 
 def test_with_options_keeps_unspecified_settings() -> None:
@@ -203,3 +205,56 @@ def test_async_client_has_the_same_surface() -> None:
         f"{BASE}/markets/sg/v1/describe",
     ]
     assert rec.requests[0].headers["authorization"] == "Bearer test-key"
+
+
+def test_response_info_positional_compatibility() -> None:
+    info = ResponseInfo("describe", "sg", BASE, 200, None, None, 0)
+    assert info.elapsed == 0.0
+
+
+def test_response_elapsed_reports_each_attempt(sleeps: list[float]) -> None:
+    from .conftest import refusal
+
+    seen: list[ResponseInfo] = []
+    rec = Recorder(refusal("unavailable", 503), reply())
+    make(rec, on_response=seen.append).describe()
+    assert [info.attempt for info in seen] == [0, 1]
+    assert [info.status for info in seen] == [503, 200]
+    assert all(isinstance(info.elapsed, float) and info.elapsed >= 0 for info in seen)
+    assert len(sleeps) == 1
+
+
+def test_async_response_elapsed_reports_each_attempt(sleeps: list[float]) -> None:
+    from .conftest import refusal
+
+    seen: list[ResponseInfo] = []
+    rec = Recorder(refusal("unavailable", 503), reply())
+
+    async def run() -> None:
+        await make_async(rec, on_response=seen.append).describe()
+
+    asyncio.run(run())
+    assert [info.attempt for info in seen] == [0, 1]
+    assert [info.status for info in seen] == [503, 200]
+    assert all(isinstance(info.elapsed, float) and info.elapsed >= 0 for info in seen)
+    assert len(sleeps) == 1
+
+
+def test_response_elapsed_converts_httpx_duration_to_seconds() -> None:
+    seen: list[ResponseInfo] = []
+    response = httpx.Response(200, request=httpx.Request("GET", BASE))
+    response.elapsed = timedelta(seconds=1, microseconds=250_000)
+    make(Recorder(), on_response=seen.append)._report("describe", response, 0)
+    assert seen[0].elapsed == 1.25
+
+
+def test_response_elapsed_uses_clock_for_buffered_custom_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import cartiq._client as client_module
+
+    clock = iter((10.0, 11.25))
+    monkeypatch.setattr(client_module, "_clock", lambda: next(clock))
+    seen: list[ResponseInfo] = []
+    make(Recorder(), on_response=seen.append).describe()
+    assert seen[0].elapsed == 1.25

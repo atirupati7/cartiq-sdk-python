@@ -232,8 +232,9 @@ cartiq = CartIQ(on_response=watch)
 
 Because `CartIQ` and `AsyncCartIQ` accept a caller-owned `httpx.Client` / `httpx.AsyncClient`, you
 can instrument HTTP calls directly with `opentelemetry-instrumentation-httpx` and attach
-`ResponseInfo` metadata (`tool`, `request_id`, `status`, `rate_limit`) to spans and metrics in
-`on_response` without adding OpenTelemetry to the SDK's runtime dependencies.
+`ResponseInfo` metadata (`tool`, `request_id`, `status`, `rate_limit`, `elapsed` in seconds)
+to spans and metrics in `on_response` without adding OpenTelemetry to the SDK's runtime
+dependencies.
 
 See [`examples/otel.py`](examples/otel.py) for a self-contained console-exporter example:
 

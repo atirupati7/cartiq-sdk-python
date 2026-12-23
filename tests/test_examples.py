@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 from examples import async_compare, otel, quickstart
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.metrics.export import Histogram, InMemoryMetricReader
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from cartiq import AsyncCartIQ, CartIQ
@@ -184,3 +184,15 @@ def test_otel(capsys: pytest.CaptureFixture[str]) -> None:
         for m in sm.metrics
     ]
     assert "cartiq.requests" in metric_names
+
+    duration = next(
+        m
+        for rm in metrics_data.resource_metrics
+        for sm in rm.scope_metrics
+        for m in sm.metrics
+        if m.name == "cartiq.request.duration"
+    )
+    assert duration.unit == "s"
+    assert isinstance(duration.data, Histogram)
+    assert sum(point.count for point in duration.data.data_points) == 2
+    assert all(point.sum >= 0 for point in duration.data.data_points)

@@ -7,6 +7,7 @@ import os
 import random
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from types import EllipsisType, TracebackType
 from typing import Any
@@ -28,7 +29,8 @@ DEFAULT_MAX_RETRY_DELAY = 60.0
 _BACKOFF_BASE = 0.5
 _BACKOFF_CAP = 8.0
 
-# Indirections so tests can replace the waits.
+# Indirections so tests can replace the clock and waits.
+_clock: Callable[[], float] = time.perf_counter
 _sleep: Callable[[float], None] = time.sleep
 _async_sleep: Callable[[float], Any] = asyncio.sleep
 
@@ -54,6 +56,8 @@ class ResponseInfo:
     rate_limit: RateLimit | None
     attempt: int
     """0 for the first try, 1 for the first retry, ..."""
+    elapsed: float = 0.0
+    """Duration of this HTTP attempt in seconds."""
 
 
 @dataclass(frozen=True)
@@ -147,10 +151,15 @@ class _Base:
     def _max_retries(self, options: RequestOptions) -> int:
         return max(0, options.get("max_retries", self._config.max_retries))
 
-    def _report(self, tool: str, response: httpx.Response, attempt: int) -> None:
+    def _report(
+        self, tool: str, response: httpx.Response, attempt: int, elapsed: float = 0.0
+    ) -> None:
         hook = self._config.on_response
         if hook is None:
             return
+        # Already-buffered responses from custom transports may have no HTTPX timing.
+        with suppress(RuntimeError):
+            elapsed = response.elapsed.total_seconds()
         limit = _int_header(response.headers, "x-ratelimit-limit")
         remaining = _int_header(response.headers, "x-ratelimit-remaining")
         hook(
@@ -166,6 +175,7 @@ class _Base:
                     else None
                 ),
                 attempt=attempt,
+                elapsed=elapsed,
             )
         )
 
@@ -330,12 +340,13 @@ class CartIQ(_Base, SyncTools):
         while True:
             try:
                 try:
+                    started = _clock()
                     response = self._client.get(
                         url, params=tuple(query), headers=headers, timeout=timeout
                     )
                 except httpx.TransportError as exc:
                     raise _transport_error(exc, timeout) from exc
-                self._report(tool, response, attempt)
+                self._report(tool, response, attempt, _clock() - started)
                 return self._parse(response)
             except CartIQError as error:
                 if attempt >= max_retries or not error.retryable:
@@ -460,12 +471,13 @@ class AsyncCartIQ(_Base, AsyncTools):
         while True:
             try:
                 try:
+                    started = _clock()
                     response = await self._client.get(
                         url, params=tuple(query), headers=headers, timeout=timeout
                     )
                 except httpx.TransportError as exc:
                     raise _transport_error(exc, timeout) from exc
-                self._report(tool, response, attempt)
+                self._report(tool, response, attempt, _clock() - started)
                 return self._parse(response)
             except CartIQError as error:
                 if attempt >= max_retries or not error.retryable:

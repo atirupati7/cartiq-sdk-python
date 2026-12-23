@@ -50,6 +50,12 @@ def main(
         description="CartIQ SDK HTTP exchanges observed via on_response.",
     )
 
+    request_duration = meter.create_histogram(
+        name="cartiq.request.duration",
+        unit="s",
+        description="CartIQ SDK HTTP attempt duration.",
+    )
+
     def on_response(info: ResponseInfo) -> None:
         span = trace.get_current_span()
         attrs: dict[str, str | int] = {
@@ -69,14 +75,13 @@ def main(
                 span.set_attribute("cartiq.request_id", info.request_id)
             span.add_event("cartiq.response", attributes=attrs)
 
-        request_counter.add(
-            1,
-            attributes={
-                "cartiq.tool": info.tool,
-                "cartiq.market": info.market,
-                "http.response.status_code": info.status,
-            },
-        )
+        metric_attrs: dict[str, str | int] = {
+            "cartiq.tool": info.tool,
+            "cartiq.market": info.market,
+            "http.response.status_code": info.status,
+        }
+        request_counter.add(1, attributes=metric_attrs)
+        request_duration.record(info.elapsed, attributes=metric_attrs)
 
     owns_http = http_client is None
     http = http_client if http_client is not None else httpx.Client()
