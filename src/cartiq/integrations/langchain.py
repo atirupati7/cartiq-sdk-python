@@ -14,6 +14,7 @@ from types import GenericAlias
 from typing import Annotated, Any, cast
 
 from cartiq import AsyncCartIQ, CartIQ, CartIQError
+from cartiq.integrations._common import error_payload
 from cartiq.integrations._schema_types import ParamSchema, ToolSchema
 from cartiq.integrations._schemas import select_tools
 
@@ -37,10 +38,6 @@ def _format_result(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return dict(raw)
     return {"result": raw}
-
-
-def _format_error(exc: CartIQError) -> dict[str, Any]:
-    return {"error": {"code": exc.code, "message": exc.message}}
 
 
 def _param_field_type(param: ParamSchema) -> Any:
@@ -148,7 +145,7 @@ def _build_tool(
                     with CartIQ() as managed:
                         raw = managed.request(tool_name, params)
             except CartIQError as exc:
-                return _format_error(exc)
+                return error_payload(exc)
             return _format_result(raw)
 
         _call_sync.__name__ = fn_name
@@ -170,7 +167,7 @@ def _build_tool(
                     async with AsyncCartIQ() as managed:
                         raw = await managed.request(tool_name, params)
             except CartIQError as exc:
-                return _format_error(exc)
+                return error_payload(exc)
             return _format_result(raw)
 
         _call_async.__name__ = fn_name
@@ -200,7 +197,9 @@ def cartiq_langchain_tools(
     Each tool is named ``cartiq_<tool>`` with typed input schemas, constraints,
     and descriptions generated from CartIQ's OpenAPI specification. Tool calls
     return plain ``dict`` payloads. :class:`cartiq.CartIQError` refusals and
-    transport failures come back as ``{"error": {"code": ..., "message": ...}}``.
+    transport failures come back as ``{"error": {"code": ..., "message": ..., "retry": ...}}``.
+    ``retry_after`` and ``request_id`` are included when available; absent
+    optional values are omitted.
 
     Client ownership and sync/async behavior:
 

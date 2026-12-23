@@ -12,6 +12,7 @@ from collections.abc import Callable, Coroutine, Iterable
 from typing import Annotated, Any, cast
 
 from cartiq import AsyncCartIQ, CartIQError
+from cartiq.integrations._common import error_payload
 from cartiq.integrations._schema_types import ToolSchema
 from cartiq.integrations._schemas import select_tools
 
@@ -71,7 +72,7 @@ def _build_tool_callable(
                 async with AsyncCartIQ() as managed:
                     raw = await managed.request(tool_name, params or None)
         except CartIQError as exc:
-            return {"error": {"code": exc.code, "message": exc.message}}
+            return error_payload(exc)
         if isinstance(raw, dict):
             return dict(raw)
         return {"result": raw}
@@ -93,7 +94,9 @@ def cartiq_adk_tools(
     Each tool is named ``cartiq_<tool>`` with typed keyword parameters and a
     docstring generated from CartIQ's OpenAPI specification. Tool calls return
     plain ``dict`` payloads; :class:`cartiq.CartIQError` refusals and transport
-    failures come back as ``{"error": {"code": ..., "message": ...}}``.
+    failures come back as ``{"error": {"code": ..., "message": ..., "retry": ...}}``.
+    ``retry_after`` and ``request_id`` are included when available; absent
+    optional values are omitted.
 
     Args:
         client: Optional shared :class:`cartiq.AsyncCartIQ` client. When
