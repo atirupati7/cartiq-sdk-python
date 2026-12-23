@@ -77,8 +77,11 @@ cartiq = CartIQ(
 )
 ```
 
-`with_options(timeout=..., max_retries=..., max_retry_delay=...)` returns a copy with some
-settings changed, sharing the connection pool.
+`with_options(timeout=..., max_retries=..., max_retry_delay=..., headers=..., on_response=...)`
+returns a copy with some settings changed, sharing the connection pool. Header overrides
+merge with the existing headers; set a header value to `None` to remove it. Set
+`on_response=None` to disable the hook for that copy. Omitted options keep their current
+values, and the original client is unchanged.
 
 ### Markets
 

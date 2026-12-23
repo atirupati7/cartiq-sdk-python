@@ -96,6 +96,20 @@ def _config(
     )
 
 
+def _merge_headers(
+    current: Mapping[str, str], updates: Mapping[str, str | None] | EllipsisType
+) -> Mapping[str, str]:
+    if isinstance(updates, EllipsisType):
+        return current
+    merged = httpx.Headers(current)
+    for name, value in updates.items():
+        if value is None:
+            merged.pop(name, None)
+        else:
+            merged[name] = value
+    return dict(merged)
+
+
 def _scalar(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -289,16 +303,22 @@ class CartIQ(_Base, SyncTools):
         timeout: float | EllipsisType | None = ...,
         max_retries: int | None = None,
         max_retry_delay: float | None = None,
+        headers: Mapping[str, str | None] | EllipsisType = ...,
+        on_response: Callable[[ResponseInfo], None] | EllipsisType | None = ...,
     ) -> CartIQ:
         """A client sharing this one's connection pool with some settings changed.
 
         Arguments left out keep their current value; ``timeout=None`` disables the timeout.
+        Headers merge over existing values; ``None`` removes a header. ``on_response=None``
+        disables the hook for this copy.
         """
         c = self._config
         return self._from(
             replace(
                 c,
                 timeout=c.timeout if isinstance(timeout, EllipsisType) else timeout,
+                headers=_merge_headers(c.headers, headers),
+                on_response=c.on_response if isinstance(on_response, EllipsisType) else on_response,
                 max_retries=c.max_retries if max_retries is None else max(0, max_retries),
                 max_retry_delay=c.max_retry_delay if max_retry_delay is None else max_retry_delay,
             ),
@@ -419,16 +439,22 @@ class AsyncCartIQ(_Base, AsyncTools):
         timeout: float | EllipsisType | None = ...,
         max_retries: int | None = None,
         max_retry_delay: float | None = None,
+        headers: Mapping[str, str | None] | EllipsisType = ...,
+        on_response: Callable[[ResponseInfo], None] | EllipsisType | None = ...,
     ) -> AsyncCartIQ:
         """A client sharing this one's connection pool with some settings changed.
 
         Arguments left out keep their current value; ``timeout=None`` disables the timeout.
+        Headers merge over existing values; ``None`` removes a header. ``on_response=None``
+        disables the hook for this copy.
         """
         c = self._config
         return self._from(
             replace(
                 c,
                 timeout=c.timeout if isinstance(timeout, EllipsisType) else timeout,
+                headers=_merge_headers(c.headers, headers),
+                on_response=c.on_response if isinstance(on_response, EllipsisType) else on_response,
                 max_retries=c.max_retries if max_retries is None else max(0, max_retries),
                 max_retry_delay=c.max_retry_delay if max_retry_delay is None else max_retry_delay,
             ),

@@ -203,3 +203,63 @@ def test_async_client_has_the_same_surface() -> None:
         f"{BASE}/markets/sg/v1/describe",
     ]
     assert rec.requests[0].headers["authorization"] == "Bearer test-key"
+
+
+def test_with_options_headers_and_hooks() -> None:
+    rec = Recorder()
+    seen: list[ResponseInfo] = []
+    replacement: list[ResponseInfo] = []
+    c = make(
+        rec,
+        headers={"x-keep": "yes", "X-Remove": "old", "x-change": "old"},
+        on_response=seen.append,
+    )
+    headers: dict[str, str | None] = {"x-add": "new", "x-remove": None, "x-change": "new"}
+    d = c.with_options(headers=headers, on_response=replacement.append)
+    headers["x-add"] = "mutated"
+    assert d._client is c._client
+    d.describe()
+    assert rec.last.headers["x-keep"] == "yes"
+    assert rec.last.headers["x-add"] == "new"
+    assert rec.last.headers["x-change"] == "new"
+    assert "x-remove" not in rec.last.headers
+    assert len(replacement) == 1 and not seen
+    d.with_options(on_response=None).describe()
+    assert len(replacement) == 1
+    c.with_options().describe()
+    assert rec.last.headers["x-remove"] == "old"
+    assert rec.last.headers["x-change"] == "old"
+    assert "x-add" not in rec.last.headers
+    assert len(seen) == 1
+
+
+def test_async_with_options_headers_and_hooks() -> None:
+    async def run() -> None:
+        rec = Recorder()
+        seen: list[ResponseInfo] = []
+        replacement: list[ResponseInfo] = []
+        c = make_async(
+            rec,
+            headers={"x-keep": "yes", "X-Remove": "old", "x-change": "old"},
+            on_response=seen.append,
+        )
+        headers: dict[str, str | None] = {"x-add": "new", "x-remove": None, "x-change": "new"}
+        d = c.with_options(headers=headers, on_response=replacement.append)
+        headers["x-add"] = "mutated"
+        assert d._client is c._client
+        await d.describe()
+        assert rec.last.headers["x-keep"] == "yes"
+        assert rec.last.headers["x-add"] == "new"
+        assert rec.last.headers["x-change"] == "new"
+        assert "x-remove" not in rec.last.headers
+        assert len(replacement) == 1 and not seen
+        await d.with_options(on_response=None).describe()
+        assert len(replacement) == 1
+        await c.with_options().describe()
+        assert rec.last.headers["x-remove"] == "old"
+        assert rec.last.headers["x-change"] == "old"
+        assert "x-add" not in rec.last.headers
+        assert len(seen) == 1
+        await c.aclose()
+
+    asyncio.run(run())
