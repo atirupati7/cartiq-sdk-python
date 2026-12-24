@@ -75,6 +75,21 @@ def test_request_id_and_extra_headers() -> None:
     assert rec.last.headers["x-app"] == "demo"
 
 
+@pytest.mark.parametrize("request_id", ["abc-123_x.y", "a" * 64])
+def test_valid_request_ids_are_sent(request_id: str) -> None:
+    rec = Recorder()
+    make(rec).describe(request_options={"request_id": request_id})
+    assert rec.last.headers["x-request-id"] == request_id
+
+
+@pytest.mark.parametrize("request_id", ["", "has space", "a\nb", "a" * 65])
+def test_invalid_request_ids_raise_before_request(request_id: str) -> None:
+    rec = Recorder()
+    with pytest.raises(ValueError, match="request_id must be 1-64 characters"):
+        make(rec).describe(request_options={"request_id": request_id})
+    assert rec.requests == []
+
+
 def test_base_url_trailing_slash_and_market_encoding() -> None:
     rec = Recorder()
     make(rec, base_url=BASE + "/", market="a/b").describe()
@@ -159,6 +174,23 @@ def test_with_options_keeps_unspecified_settings() -> None:
     assert d._config.timeout == 5.0
     assert d._config.max_retries == 0
     assert c.with_options(timeout=None)._config.timeout is None
+
+
+def test_negative_max_retry_delay_raises_at_construction() -> None:
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        CartIQ(max_retry_delay=-1)
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        AsyncCartIQ(max_retry_delay=-1)
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        CartIQ().with_options(max_retry_delay=-0.5)
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        AsyncCartIQ().with_options(max_retry_delay=-0.5)
+
+
+def test_zero_max_retry_delay_is_accepted() -> None:
+    c = CartIQ(max_retry_delay=0)
+    assert c._config.max_retry_delay == 0
+    assert c.with_options(max_retry_delay=0)._config.max_retry_delay == 0
 
 
 def test_close_only_closes_an_owned_client() -> None:
