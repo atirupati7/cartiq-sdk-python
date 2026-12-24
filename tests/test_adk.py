@@ -243,8 +243,11 @@ def test_cartiq_errors_returned_as_structured_error_dict() -> None:
             return api_err, net_err
 
     api_err, net_err = asyncio.run(run())
-    assert api_err == {"error": {"code": "not_in_epoch", "message": "refused: not_in_epoch"}}
+    assert api_err == {
+        "error": {"code": "not_in_epoch", "message": "refused: not_in_epoch", "retry": "never"}
+    }
     assert net_err["error"]["code"] == "connection_error"
+    assert net_err["error"]["retry"] == "backoff"
     assert "offline" in net_err["error"]["message"]
 
 
@@ -281,7 +284,9 @@ def test_default_client_disposes_short_lived_resources_per_call(
 
     ok, err = asyncio.run(run())
     assert ok == {"hard_facets": ["color"]}
-    assert err == {"error": {"code": "invalid_key", "message": "refused: invalid_key"}}
+    assert err == {
+        "error": {"code": "invalid_key", "message": "refused: invalid_key", "retry": "never"}
+    }
     assert len(created) == 2
     assert all(http.is_closed for http in created)
     assert [req.headers["authorization"] for req in rec.requests] == [
@@ -334,7 +339,9 @@ def test_supplied_client_preserves_caller_ownership() -> None:
     was_closed, first, second, still_usable = asyncio.run(run())
     assert was_closed is False
     assert first == {"sku_id": "s1", "title": "Kettle"}
-    assert second == {"error": {"code": "not_in_epoch", "message": "refused: not_in_epoch"}}
+    assert second == {
+        "error": {"code": "not_in_epoch", "message": "refused: not_in_epoch", "retry": "never"}
+    }
     assert still_usable == {"hard_facets": []}
 
 
@@ -352,3 +359,34 @@ def test_adk_agent_example_builds_llm_agent() -> None:
             assert tool_names == [f"cartiq_{name}" for name in TOOLS]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("delay", [0.0, 2.5])
+def test_retry_and_request_metadata(delay: float) -> None:
+    rec = Recorder(
+        refusal(
+            "rate_limited",
+            429,
+            {
+                "x-request-id": "request-example",
+                "retry-after": str(delay),
+            },
+        )
+    )
+
+    async def run() -> Any:
+        async with make_async(rec, max_retries=0) as client:
+            (tool,) = cartiq_adk_tools(client=client, only=["product"])
+            return await tool.run_async(
+                args={"sku_id": "example"}, tool_context=_make_tool_context()
+            )
+
+    assert asyncio.run(run()) == {
+        "error": {
+            "code": "rate_limited",
+            "message": "refused: rate_limited",
+            "retry": "after_header",
+            "retry_after": delay,
+            "request_id": "request-example",
+        }
+    }

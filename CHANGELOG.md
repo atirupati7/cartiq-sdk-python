@@ -4,6 +4,10 @@
 
 - `with_options()` accepts `headers` and `on_response` (#29).
 
+- LangChain and ADK tool errors include `retry`, `retry_after` and `request_id` (#30).
+
+- A negative `max_retry_delay` raises `ValueError` when the client is created instead of crashing on the first retry (#25).
+- An invalid `request_id` raises `ValueError` before the request is sent (#27).
 - LangChain: `cartiq_langchain_tools()`, one `langchain-core` `StructuredTool` per CartIQ tool with sync/async support, generated schemas, and a runnable agent example (#3).
 - Google ADK: `cartiq_adk_tools()`, one ADK function tool per CartIQ tool, and docs for the MCP route (#20).
 - Docs and examples: corporate-network setup through `http_client` (#15), an OpenTelemetry tracing example using `http_client` and `on_response` (#16), and examples that run offline with HTTPX `MockTransport` (#9).

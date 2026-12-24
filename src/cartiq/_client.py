@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import random
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -27,6 +28,7 @@ DEFAULT_MAX_RETRY_DELAY = 60.0
 
 _BACKOFF_BASE = 0.5
 _BACKOFF_CAP = 8.0
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 # Indirections so tests can replace the waits.
 _sleep: Callable[[float], None] = time.sleep
@@ -73,6 +75,11 @@ def _env(name: str) -> str | None:
     return value or None
 
 
+def _check_max_retry_delay(value: float) -> None:
+    if value < 0:
+        raise ValueError("max_retry_delay must be >= 0")
+
+
 def _config(
     *,
     api_key: str | None,
@@ -84,6 +91,7 @@ def _config(
     headers: Mapping[str, str] | None,
     on_response: Callable[[ResponseInfo], None] | None,
 ) -> _Config:
+    _check_max_retry_delay(max_retry_delay)
     return _Config(
         api_key=api_key if api_key is not None else _env("CARTIQ_API_KEY"),
         market=market or _env("CARTIQ_MARKET") or DEFAULT_MARKET,
@@ -152,7 +160,10 @@ class _Base:
         if self._config.api_key:
             headers["authorization"] = f"Bearer {self._config.api_key}"
         if "request_id" in options:
-            headers["x-request-id"] = options["request_id"]
+            request_id = options["request_id"]
+            if not isinstance(request_id, str) or not _REQUEST_ID_RE.fullmatch(request_id):
+                raise ValueError("request_id must be 1-64 characters from A-Z a-z 0-9 - _ .")
+            headers["x-request-id"] = request_id
         return headers
 
     def _timeout(self, options: RequestOptions) -> float | None:
@@ -313,6 +324,8 @@ class CartIQ(_Base, SyncTools):
         disables the hook for this copy.
         """
         c = self._config
+        if max_retry_delay is not None:
+            _check_max_retry_delay(max_retry_delay)
         return self._from(
             replace(
                 c,
@@ -449,6 +462,8 @@ class AsyncCartIQ(_Base, AsyncTools):
         disables the hook for this copy.
         """
         c = self._config
+        if max_retry_delay is not None:
+            _check_max_retry_delay(max_retry_delay)
         return self._from(
             replace(
                 c,
