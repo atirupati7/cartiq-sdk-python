@@ -325,12 +325,15 @@ def test_cartiq_errors_returned_as_structured_error_dict_sync_and_async() -> Non
             }
         )
 
-    assert api_err == {"error": {"code": "not_in_epoch", "message": "refused: not_in_epoch"}}
+    assert api_err == {
+        "error": {"code": "not_in_epoch", "message": "refused: not_in_epoch", "retry": "never"}
+    }
     assert net_err["error"]["code"] == "connection_error"
+    assert net_err["error"]["retry"] == "backoff"
     assert "offline-sync" in net_err["error"]["message"]
     assert isinstance(tc_err, ToolMessage)
     assert json.loads(str(tc_err.content)) == {
-        "error": {"code": "invalid_key", "message": "refused: invalid_key"}
+        "error": {"code": "invalid_key", "message": "refused: invalid_key", "retry": "never"}
     }
 
     async_rec = Recorder(
@@ -347,8 +350,11 @@ def test_cartiq_errors_returned_as_structured_error_dict_sync_and_async() -> Non
             )
 
     async_api_err, async_net_err = asyncio.run(run_async())
-    assert async_api_err == {"error": {"code": "not_in_epoch", "message": "refused: not_in_epoch"}}
+    assert async_api_err == {
+        "error": {"code": "not_in_epoch", "message": "refused: not_in_epoch", "retry": "never"}
+    }
     assert async_net_err["error"]["code"] == "connection_error"
+    assert async_net_err["error"]["retry"] == "backoff"
     assert "offline-async" in async_net_err["error"]["message"]
 
 
@@ -398,9 +404,13 @@ def test_stateless_default_mode_scopes_and_closes_sync_and_async_clients(
     async_ok, async_err = asyncio.run(run_async())
 
     assert sync_ok == {"hard_facets": ["color"]}
-    assert sync_err == {"error": {"code": "invalid_key", "message": "refused: invalid_key"}}
+    assert sync_err == {
+        "error": {"code": "invalid_key", "message": "refused: invalid_key", "retry": "never"}
+    }
     assert async_ok == {"hard_facets": ["size"]}
-    assert async_err == {"error": {"code": "not_in_epoch", "message": "refused: not_in_epoch"}}
+    assert async_err == {
+        "error": {"code": "not_in_epoch", "message": "refused: not_in_epoch", "retry": "never"}
+    }
     assert len(created_sync) == 2
     assert len(created_async) == 2
     assert all(http.is_closed for http in created_sync)
@@ -452,7 +462,9 @@ def test_sync_only_client_keeps_ownership_and_uses_fallback_without_env_async_cl
     assert closed is False
     assert first == {"sku_id": "s1", "title": "Kettle"}
     assert second == {"sku_id": "s2", "title": "Mug"}
-    assert third == {"error": {"code": "not_in_epoch", "message": "refused: not_in_epoch"}}
+    assert third == {
+        "error": {"code": "not_in_epoch", "message": "refused: not_in_epoch", "retry": "never"}
+    }
     assert still_usable == {"hard_facets": []}
     assert [req.headers["authorization"] for req in rec.requests] == ["Bearer caller-sync-key"] * 4
 
@@ -515,7 +527,9 @@ def test_async_only_client_keeps_ownership_and_rejects_sync_without_env_client(
     was_closed, first, second, still_usable = asyncio.run(run())
     assert was_closed is False
     assert first == {"sku_id": "s1", "title": "Kettle"}
-    assert second == {"error": {"code": "not_in_epoch", "message": "refused: not_in_epoch"}}
+    assert second == {
+        "error": {"code": "not_in_epoch", "message": "refused: not_in_epoch", "retry": "never"}
+    }
     assert still_usable == {"hard_facets": []}
     assert [req.headers["authorization"] for req in rec.requests] == ["Bearer caller-async-key"] * 3
 
@@ -597,3 +611,28 @@ def test_langchain_agent_example_runs_offline_with_mock_transport() -> None:
     assert rec.last.url.params["q"] == "usb-c charger 65w"
     assert rec.last.url.params["in_stock"] == "true"
     assert rec.last.url.params["limit"] == "3"
+
+
+@pytest.mark.parametrize("delay", [0.0, 2.5])
+def test_retry_and_request_metadata_sync_and_async(delay: float) -> None:
+    headers = {"x-request-id": "request-example", "retry-after": str(delay)}
+    expected = {
+        "error": {
+            "code": "rate_limited",
+            "message": "refused: rate_limited",
+            "retry": "after_header",
+            "retry_after": delay,
+            "request_id": "request-example",
+        }
+    }
+    rec = Recorder(refusal("rate_limited", 429, headers))
+    with make(rec, max_retries=0) as client:
+        (tool,) = cartiq_langchain_tools(client=client, only=["product"])
+        assert tool.invoke({"sku_id": "example"}) == expected
+
+    async def run() -> None:
+        async with make_async(rec, max_retries=0) as client:
+            (tool,) = cartiq_langchain_tools(async_client=client, only=["product"])
+            assert await tool.ainvoke({"sku_id": "example"}) == expected
+
+    asyncio.run(run())

@@ -76,6 +76,21 @@ def test_request_id_and_extra_headers() -> None:
     assert rec.last.headers["x-app"] == "demo"
 
 
+@pytest.mark.parametrize("request_id", ["abc-123_x.y", "a" * 64])
+def test_valid_request_ids_are_sent(request_id: str) -> None:
+    rec = Recorder()
+    make(rec).describe(request_options={"request_id": request_id})
+    assert rec.last.headers["x-request-id"] == request_id
+
+
+@pytest.mark.parametrize("request_id", ["", "has space", "a\nb", "a" * 65])
+def test_invalid_request_ids_raise_before_request(request_id: str) -> None:
+    rec = Recorder()
+    with pytest.raises(ValueError, match="request_id must be 1-64 characters"):
+        make(rec).describe(request_options={"request_id": request_id})
+    assert rec.requests == []
+
+
 def test_base_url_trailing_slash_and_market_encoding() -> None:
     rec = Recorder()
     make(rec, base_url=BASE + "/", market="a/b").describe()
@@ -161,6 +176,23 @@ def test_with_options_keeps_unspecified_settings() -> None:
     assert d._config.timeout == 5.0
     assert d._config.max_retries == 0
     assert c.with_options(timeout=None)._config.timeout is None
+
+
+def test_negative_max_retry_delay_raises_at_construction() -> None:
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        CartIQ(max_retry_delay=-1)
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        AsyncCartIQ(max_retry_delay=-1)
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        CartIQ().with_options(max_retry_delay=-0.5)
+    with pytest.raises(ValueError, match="max_retry_delay must be >= 0"):
+        AsyncCartIQ().with_options(max_retry_delay=-0.5)
+
+
+def test_zero_max_retry_delay_is_accepted() -> None:
+    c = CartIQ(max_retry_delay=0)
+    assert c._config.max_retry_delay == 0
+    assert c.with_options(max_retry_delay=0)._config.max_retry_delay == 0
 
 
 def test_close_only_closes_an_owned_client() -> None:
@@ -258,3 +290,63 @@ def test_response_elapsed_uses_clock_for_buffered_custom_transport(
     seen: list[ResponseInfo] = []
     make(Recorder(), on_response=seen.append).describe()
     assert seen[0].elapsed == 1.25
+
+
+def test_with_options_headers_and_hooks() -> None:
+    rec = Recorder()
+    seen: list[ResponseInfo] = []
+    replacement: list[ResponseInfo] = []
+    c = make(
+        rec,
+        headers={"x-keep": "yes", "X-Remove": "old", "x-change": "old"},
+        on_response=seen.append,
+    )
+    headers: dict[str, str | None] = {"x-add": "new", "x-remove": None, "x-change": "new"}
+    d = c.with_options(headers=headers, on_response=replacement.append)
+    headers["x-add"] = "mutated"
+    assert d._client is c._client
+    d.describe()
+    assert rec.last.headers["x-keep"] == "yes"
+    assert rec.last.headers["x-add"] == "new"
+    assert rec.last.headers["x-change"] == "new"
+    assert "x-remove" not in rec.last.headers
+    assert len(replacement) == 1 and not seen
+    d.with_options(on_response=None).describe()
+    assert len(replacement) == 1
+    c.with_options().describe()
+    assert rec.last.headers["x-remove"] == "old"
+    assert rec.last.headers["x-change"] == "old"
+    assert "x-add" not in rec.last.headers
+    assert len(seen) == 1
+
+
+def test_async_with_options_headers_and_hooks() -> None:
+    async def run() -> None:
+        rec = Recorder()
+        seen: list[ResponseInfo] = []
+        replacement: list[ResponseInfo] = []
+        c = make_async(
+            rec,
+            headers={"x-keep": "yes", "X-Remove": "old", "x-change": "old"},
+            on_response=seen.append,
+        )
+        headers: dict[str, str | None] = {"x-add": "new", "x-remove": None, "x-change": "new"}
+        d = c.with_options(headers=headers, on_response=replacement.append)
+        headers["x-add"] = "mutated"
+        assert d._client is c._client
+        await d.describe()
+        assert rec.last.headers["x-keep"] == "yes"
+        assert rec.last.headers["x-add"] == "new"
+        assert rec.last.headers["x-change"] == "new"
+        assert "x-remove" not in rec.last.headers
+        assert len(replacement) == 1 and not seen
+        await d.with_options(on_response=None).describe()
+        assert len(replacement) == 1
+        await c.with_options().describe()
+        assert rec.last.headers["x-remove"] == "old"
+        assert rec.last.headers["x-change"] == "old"
+        assert "x-add" not in rec.last.headers
+        assert len(seen) == 1
+        await c.aclose()
+
+    asyncio.run(run())

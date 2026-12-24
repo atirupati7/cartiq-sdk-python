@@ -77,8 +77,11 @@ cartiq = CartIQ(
 )
 ```
 
-`with_options(timeout=..., max_retries=..., max_retry_delay=...)` returns a copy with some
-settings changed, sharing the connection pool.
+`with_options(timeout=..., max_retries=..., max_retry_delay=..., headers=..., on_response=...)`
+returns a copy with some settings changed, sharing the connection pool. Header overrides
+merge with the existing headers; set a header value to `None` to remove it. Set
+`on_response=None` to disable the hook for that copy. Omitted options keep their current
+values, and the original client is unchanged.
 
 ### Markets
 
@@ -255,7 +258,10 @@ uv add 'cartiq[langchain]'
 `cartiq_langchain_tools()` returns one `langchain_core.tools.StructuredTool` per CartIQ tool
 (prefixed `cartiq_`, e.g. `cartiq_search`, `cartiq_describe`, `cartiq_compare`) with typed input
 schemas, constraints, and descriptions generated from `spec/openapi.json`. `CartIQError` refusals
-are returned as `{"error": {"code": ..., "message": ...}}` so the model can recover cleanly.
+are returned as `{"error": {"code": ..., "message": ..., "retry": ...}}` so the model can recover cleanly.
+The error also includes `retry_after` (seconds) and `request_id` when available;
+absent optional values are omitted. The `retry` hint tells the agent whether to
+retry (`backoff`, `after_header`, `after_publication`) or stop (`never`).
 
 ```python
 from langchain_openai import ChatOpenAI  # install your preferred LangChain chat model provider
@@ -288,7 +294,10 @@ uv add 'cartiq[adk]'
 `cartiq_adk_tools()` returns one `google.adk.tools.FunctionTool` per CartIQ tool (prefixed
 `cartiq_`, e.g. `cartiq_search`, `cartiq_describe`, `cartiq_compare`) with typed keyword parameters
 and docstrings generated from `spec/openapi.json`. `CartIQError` refusals are returned as
-`{"error": {"code": ..., "message": ...}}` so the model can recover cleanly.
+`{"error": {"code": ..., "message": ..., "retry": ...}}` so the model can recover cleanly.
+The error also includes `retry_after` (seconds) and `request_id` when available;
+absent optional values are omitted. The `retry` hint tells the agent whether to
+retry (`backoff`, `after_header`, `after_publication`) or stop (`never`).
 
 ```python
 from google.adk.agents import LlmAgent
