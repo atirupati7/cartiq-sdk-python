@@ -281,6 +281,34 @@ LangChain's default thread-pool fallback against that client. When only an `Asyn
 supplied (via `async_client=` or `client=`), sync `invoke()` raises `NotImplementedError`.
 See [`examples/langchain_agent.py`](examples/langchain_agent.py).
 
+## CrewAI
+
+Install `pip install 'cartiq[crewai]'` (Python 3.10–3.13), then give an agent
+CartIQ tools with generated Pydantic argument validation:
+
+```python
+from cartiq import CartIQ
+from cartiq.integrations.crewai import cartiq_crewai_tools
+
+with CartIQ() as client:
+    tools = cartiq_crewai_tools(client, only=["search", "product", "offers"])
+    print(tools[0].run(q="USB-C charger", limit=3))
+```
+
+Tools are named `cartiq_<tool>` and return JSON text. Omit `only` to expose all
+generated tools; use unprefixed names to select a subset (unknown names raise `ValueError`).
+Refusals return an `error` object containing `code`, `message`, `retry` and,
+when available, `retry_after` and `request_id`. A supplied client stays open under
+the caller's ownership. Without one, each invocation opens and closes its own
+client using `CARTIQ_API_KEY`, `CARTIQ_MARKET` (default `sg`) and other SDK defaults.
+Importing `cartiq` alone does not load CrewAI.
+
+[crewai_research_crew.py](examples/crewai_research_crew.py) demonstrates a single-agent
+crew that shortlists products. Run it explicitly after configuring CartIQ and your
+CrewAI model provider credentials; crew execution can incur provider/API charges.
+The integration tests use real CrewAI tools with mocked HTTP, set
+`CREWAI_TELEMETRY_DISABLED=true`, deny socket connections, and never start a crew.
+
 ## Google ADK
 
 The optional `adk` extra requires Python 3.11+. The core SDK also supports Python 3.10.

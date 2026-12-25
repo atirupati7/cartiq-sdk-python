@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CrewAI: `cartiq_crewai_tools()`, one CrewAI tool per CartIQ tool (#19).
+
 - `ResponseInfo.elapsed` gives each attempt's duration in seconds (#28).
 
 - `with_options()` accepts `headers` and `on_response` (#29).
